@@ -27,7 +27,9 @@ const toast = t => {
   const n = document.querySelector('#toast');
   n.textContent = t;
   n.style.display = 'block';
+
   clearTimeout(toast.timer);
+
   toast.timer = setTimeout(() => {
     n.style.display = 'none';
   }, 4500);
