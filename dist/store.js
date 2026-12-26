@@ -13,7 +13,36 @@ function requireUser(){if(!user)throw Error('Please sign in first.');return user
 export async function listings(){if(!live)return demoData().listings;return (await fb.getDocs(fb.collection(fb.db,'listings'))).docs.map(d=>({id:d.id,...d.data()}));}
 export async function createListing(values){requireUser();validateListing(values);const {address,...rest}=values;const v={...rest,ownerId:user.uid,available:values.total,status:'open',createdAt:Date.now()};if(live){const ref=fb.doc(fb.collection(fb.db,'listings'));const batch=fb.writeBatch(fb.db);batch.set(ref,v);batch.set(fb.doc(fb.db,'pickup',ref.id),{ownerId:user.uid,address});await batch.commit();}else{let d=demoData();v.id=crypto.randomUUID();d.listings.unshift(v);d.private[v.id]={ownerId:user.uid,address};save(d);}}
 export async function reservations(){if(!user)return [];if(!live)return demoData().reservations.filter(r=>r.recipientId===user.uid||r.ownerId===user.uid);const results=await Promise.all(['recipientId','ownerId'].map(field=>fb.getDocs(fb.query(fb.collection(fb.db,'reservations'),fb.where(field,'==',user.uid)))));return [...new Map(results.flatMap(s=>s.docs.map(d=>[d.id,{id:d.id,...d.data()}]))).values()];}
-export async function reserve(l,qty){requireUser();canReserve(l,qty,user);const id=l.id+'_'+user.uid;const r={listingId:l.id,recipientId:user.uid,recipientName:user.displayName||'Neighbour',ownerId:l.ownerId,quantity:qty,status:'reserved',createdAt:Date.now(),code:String(crypto.getRandomValues(new Uint32Array(1))[0]%900000+100000)};if(live){await fb.runTransaction(fb.db,async tx=>{const lr=fb.doc(fb.db,'listings',l.id),rr=fb.doc(fb.db,'reservations',id);const [ls,rs]=await Promise.all([tx.get(lr),tx.get(rr)]);if(!ls.exists())throw Error('Listing no longer exists.');if(rs.exists()&&rs.data().status!=='cancelled')throw Error('You already have a reservation for this food.');canReserve(ls.data(),qty,user);tx.update(lr,{available:ls.data().available-qty});tx.set(rr,r);});}else{const d=demoData(),fresh=d.listings.find(x=>x.id===l.id),old=d.reservations.find(x=>x.id===id);if(old&&old.status!=='cancelled')throw Error('You already reserved this food.');canReserve(fresh,qty,user);fresh.available-=qty;d.reservations=d.reservations.filter(x=>x.id!==id);d.reservations.push({id,...r});save(d);}}
+export async function reserve(l,qty){
+  requireUser();
+  canReserve(l,qty,user);
+  const id=l.id+'_'+user.uid;
+  const r={listingId:l.id,recipientId:user.uid,recipientName:user.displayName||'Neighbour',ownerId:l.ownerId,quantity:qty,status:'reserved',createdAt:Date.now(),code:String(crypto.getRandomValues(new Uint32Array(1))[0]%900000+100000)};
+  if(live){
+    await fb.runTransaction(fb.db,async tx=>{
+      const lr=fb.doc(fb.db,'listings',l.id),rr=fb.doc(fb.db,'reservations',id);
+      // Missing document ko direct get karne par rules permission-denied dete hain,
+      // isliye pehle apni reservations query karke check karte hain.
+      const mine=await fb.getDocs(fb.query(fb.collection(fb.db,'reservations'),fb.where('recipientId','==',user.uid)));
+      const exists=mine.docs.some(d=>d.id===id);
+      const ls=await tx.get(lr);
+      const rs=exists?await tx.get(rr):null;
+      if(!ls.exists())throw Error('Listing no longer exists.');
+      if(rs?.exists()&&rs.data().status!=='cancelled')throw Error('You already have a reservation for this food.');
+      canReserve(ls.data(),qty,user);
+      tx.update(lr,{available:ls.data().available-qty});
+      tx.set(rr,r);
+    });
+  }else{
+    const d=demoData(),fresh=d.listings.find(x=>x.id===l.id),old=d.reservations.find(x=>x.id===id);
+    if(old&&old.status!=='cancelled')throw Error('You already reserved this food.');
+    canReserve(fresh,qty,user);
+    fresh.available-=qty;
+    d.reservations=d.reservations.filter(x=>x.id!==id);
+    d.reservations.push({id,...r});
+    save(d);
+  }
+}
 export async function changeReservation(r,action){requireUser();if(!['cancelled','collected'].includes(action))throw Error('Invalid action.');if(live){await fb.runTransaction(fb.db,async tx=>{const rr=fb.doc(fb.db,'reservations',r.id),lr=fb.doc(fb.db,'listings',r.listingId);const [rs,ls]=await Promise.all([tx.get(rr),tx.get(lr)]);if(!rs.exists()||rs.data().status!=='reserved')throw Error('This reservation has already changed.');const x=rs.data();if(action==='cancelled'&&x.recipientId!==user.uid)throw Error('Only the recipient can cancel.');if(action==='collected'&&x.ownerId!==user.uid)throw Error('Only the donor can confirm collection.');tx.update(rr,{status:action});if(action==='cancelled')tx.update(lr,{available:ls.data().available+x.quantity});});}else{const d=demoData(),x=d.reservations.find(x=>x.id===r.id);if(!x||x.status!=='reserved')throw Error('Reservation already changed.');if((action==='cancelled'?x.recipientId:x.ownerId)!==user.uid)throw Error('Not allowed.');x.status=action;if(action==='cancelled')d.listings.find(l=>l.id===x.listingId).available+=x.quantity;save(d);}}
 export async function pickup(id){requireUser();if(live){const s=await fb.getDoc(fb.doc(fb.db,'pickup',id));if(!s.exists())throw Error('Pickup details unavailable.');return s.data();}return demoData().private[id];}
 export async function closeListing(l){requireUser();if(l.ownerId!==user.uid)throw Error('Not allowed.');if(live)await fb.updateDoc(fb.doc(fb.db,'listings',l.id),{status:'closed'});else {const d=demoData();d.listings.find(x=>x.id===l.id).status='closed';save(d);}}
