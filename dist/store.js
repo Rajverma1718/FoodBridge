@@ -3,6 +3,7 @@ import { validateListing, canReserve } from './domain.js';
 let fb = null;
 let user = null;
 let listeners = [];
+let initialized = false;
 
 const KEY = 'foodbridge-demo-v1';
 const config = window.FOODBRIDGE_CONFIG;
@@ -33,11 +34,9 @@ function demoData() {
           available: 12,
           preparedAt: now - 1800000,
           deadline: now + 14400000,
-          allergens:
-            'Contains dairy. Prepared in a kitchen handling wheat and nuts.',
+          allergens: 'Contains dairy. Prepared in a kitchen handling wheat and nuts.',
           storage: 'Kept hot in an insulated container.',
-          description:
-            'Freshly prepared extra lunch portions. Please bring a clean container.',
+          description: 'Freshly prepared extra lunch portions. Please bring a clean container.',
           status: 'open',
           createdAt: now
         },
@@ -55,8 +54,7 @@ function demoData() {
           deadline: now + 18000000,
           allergens: 'Contains wheat, dairy and sesame.',
           storage: 'Covered and stored at room temperature.',
-          description:
-            'Unsold bread from today’s batch. One portion is a small bread pack.',
+          description: 'Unsold bread from today’s batch. One portion is a small bread pack.',
           status: 'open',
           createdAt: now
         },
@@ -72,11 +70,9 @@ function demoData() {
           available: 6,
           preparedAt: now - 3600000,
           deadline: now + 21600000,
-          allergens:
-            'No known allergens. Cross-contact cannot be ruled out.',
+          allergens: 'No known allergens. Cross-contact cannot be ruled out.',
           storage: 'Whole fruit kept in a cool shaded place.',
-          description:
-            'Ripe bananas and oranges. Please wash before eating.',
+          description: 'Ripe bananas and oranges. Please wash before eating.',
           status: 'open',
           createdAt: now
         }
@@ -107,7 +103,12 @@ function demoData() {
 
 function save(data) {
   localStorage.setItem(KEY, JSON.stringify(data));
-  listeners.forEach(fn => fn());
+
+  listeners.forEach(fn => {
+    Promise.resolve(fn()).catch(error => {
+      console.error('Update error:', error);
+    });
+  });
 }
 
 // ===============================
@@ -115,46 +116,83 @@ function save(data) {
 // ===============================
 
 export async function init(onChange) {
-  listeners.push(onChange);
-
-  if (live) {
-    const [app, auth, db] = await Promise.all([
-      import('https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js'),
-      import('https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js'),
-      import('https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js')
-    ]);
-
-    const firebaseApp = app.initializeApp(config);
-
-    fb = {
-      ...auth,
-      ...db,
-      auth: auth.getAuth(firebaseApp),
-      db: db.getFirestore(firebaseApp)
-    };
-
-    auth.onAuthStateChanged(fb.auth, u => {
-      user = u;
-      onChange();
-    });
-
-    db.onSnapshot(
-      db.collection(fb.db, 'listings'),
-      () => onChange(),
-      error => onChange(error)
-    );
-
-  } else {
-    user = JSON.parse(
-      sessionStorage.getItem('fb-demo-user') || 'null'
-    );
-
-    demoData();
-
-    window.addEventListener('storage', onChange);
+  if (!listeners.includes(onChange)) {
+    listeners.push(onChange);
   }
 
-  return onChange();
+  if (initialized) {
+    return onChange();
+  }
+
+  try {
+    if (live) {
+      const [app, auth, db] = await Promise.all([
+        import('https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js'),
+        import('https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js'),
+        import('https://www.gstatic.com/firebasejs/12.6.0/firebase-firestore.js')
+      ]);
+
+      const firebaseApp = app.getApps().length
+        ? app.getApp()
+        : app.initializeApp(config);
+
+      fb = {
+        ...auth,
+        ...db,
+        auth: auth.getAuth(firebaseApp),
+        db: db.getFirestore(firebaseApp)
+      };
+
+      auth.onAuthStateChanged(
+        fb.auth,
+        currentUser => {
+          user = currentUser;
+
+          Promise.resolve(onChange()).catch(error => {
+            console.error('Authentication update error:', error);
+          });
+        },
+        error => {
+          console.error('Authentication error:', error);
+          onChange(error);
+        }
+      );
+
+      db.onSnapshot(
+        db.collection(fb.db, 'listings'),
+        () => {
+          Promise.resolve(onChange()).catch(error => {
+            console.error('Firestore update error:', error);
+          });
+        },
+        error => {
+          console.error('Firestore listener error:', error);
+          onChange(error);
+        }
+      );
+
+    } else {
+      user = JSON.parse(
+        sessionStorage.getItem('fb-demo-user') || 'null'
+      );
+
+      demoData();
+
+      window.addEventListener('storage', () => {
+        Promise.resolve(onChange()).catch(error => {
+          console.error('Storage update error:', error);
+        });
+      });
+    }
+
+    initialized = true;
+
+    return await onChange();
+
+  } catch (error) {
+    console.error('Firebase initialization failed:', error);
+    throw error;
+  }
 }
 
 // ===============================
@@ -189,9 +227,7 @@ export async function signIn(email, password, signup, name) {
 
   } else {
     user = {
-      uid:
-        'demo-' +
-        email.toLowerCase().replace(/[^a-z0-9]/g, '-'),
+      uid: 'demo-' + email.toLowerCase().replace(/[^a-z0-9]/g, '-'),
       email,
       displayName: name || email.split('@')[0]
     };
@@ -202,7 +238,11 @@ export async function signIn(email, password, signup, name) {
     );
   }
 
-  listeners.forEach(fn => fn());
+  listeners.forEach(fn => {
+    Promise.resolve(fn()).catch(error => {
+      console.error('Sign-in update error:', error);
+    });
+  });
 }
 
 export async function signOut() {
@@ -214,7 +254,11 @@ export async function signOut() {
 
   sessionStorage.removeItem('fb-demo-user');
 
-  listeners.forEach(fn => fn());
+  listeners.forEach(fn => {
+    Promise.resolve(fn()).catch(error => {
+      console.error('Sign-out update error:', error);
+    });
+  });
 }
 
 export async function resetPassword(email) {
@@ -361,8 +405,7 @@ export async function reserve(l, qty) {
   const reservation = {
     listingId: l.id,
     recipientId: user.uid,
-    recipientName:
-      user.displayName || 'Neighbour',
+    recipientName: user.displayName || 'Neighbour',
     ownerId: l.ownerId,
     quantity: qty,
     status: 'reserved',
@@ -387,7 +430,6 @@ export async function reserve(l, qty) {
         id
       );
 
-      // Read the listing only.
       const listingSnap = await tx.get(listingRef);
 
       if (!listingSnap.exists()) {
@@ -405,13 +447,10 @@ export async function reserve(l, qty) {
         user
       );
 
-      // Update the available quantity.
       tx.update(listingRef, {
         available: fresh.available - qty
       });
 
-      // Create or re-reserve after cancellation.
-      // Firestore Rules reject unauthorized overwrites.
       tx.set(reservationRef, {
         ...reservation,
         ownerId: fresh.ownerId
@@ -425,24 +464,25 @@ export async function reserve(l, qty) {
       x => x.id === l.id
     );
 
+    if (!fresh) {
+      throw Error('Listing no longer exists.');
+    }
+
     const old = data.reservations.find(
       x => x.id === id
     );
 
     if (old && old.status !== 'cancelled') {
-      throw Error(
-        'You already reserved this food.'
-      );
+      throw Error('You already reserved this food.');
     }
 
     canReserve(fresh, qty, user);
 
     fresh.available -= qty;
 
-    data.reservations =
-      data.reservations.filter(
-        x => x.id !== id
-      );
+    data.reservations = data.reservations.filter(
+      x => x.id !== id
+    );
 
     data.reservations.push({
       id,
@@ -483,13 +523,8 @@ export async function changeReservation(r, action) {
         tx.get(lr)
       ]);
 
-      if (
-        !rs.exists() ||
-        rs.data().status !== 'reserved'
-      ) {
-        throw Error(
-          'This reservation has already changed.'
-        );
+      if (!rs.exists() || rs.data().status !== 'reserved') {
+        throw Error('This reservation has already changed.');
       }
 
       const x = rs.data();
@@ -498,18 +533,14 @@ export async function changeReservation(r, action) {
         action === 'cancelled' &&
         x.recipientId !== user.uid
       ) {
-        throw Error(
-          'Only the recipient can cancel.'
-        );
+        throw Error('Only the recipient can cancel.');
       }
 
       if (
         action === 'collected' &&
         x.ownerId !== user.uid
       ) {
-        throw Error(
-          'Only the donor can confirm collection.'
-        );
+        throw Error('Only the donor can confirm collection.');
       }
 
       tx.update(rr, {
@@ -522,8 +553,7 @@ export async function changeReservation(r, action) {
         }
 
         tx.update(lr, {
-          available:
-            ls.data().available + x.quantity
+          available: ls.data().available + x.quantity
         });
       }
     });
@@ -536,9 +566,7 @@ export async function changeReservation(r, action) {
     );
 
     if (!x || x.status !== 'reserved') {
-      throw Error(
-        'Reservation already changed.'
-      );
+      throw Error('Reservation already changed.');
     }
 
     if (
@@ -552,9 +580,13 @@ export async function changeReservation(r, action) {
     x.status = action;
 
     if (action === 'cancelled') {
-      data.listings.find(
+      const listing = data.listings.find(
         l => l.id === x.listingId
-      ).available += x.quantity;
+      );
+
+      if (listing) {
+        listing.available += x.quantity;
+      }
     }
 
     save(data);
@@ -574,15 +606,19 @@ export async function pickup(id) {
     );
 
     if (!snapshot.exists()) {
-      throw Error(
-        'Pickup details unavailable.'
-      );
+      throw Error('Pickup details unavailable.');
     }
 
     return snapshot.data();
   }
 
-  return demoData().private[id];
+  const details = demoData().private[id];
+
+  if (!details) {
+    throw Error('Pickup details unavailable.');
+  }
+
+  return details;
 }
 
 // ===============================
@@ -607,9 +643,15 @@ export async function closeListing(l) {
   } else {
     const data = demoData();
 
-    data.listings.find(
+    const listing = data.listings.find(
       x => x.id === l.id
-    ).status = 'closed';
+    );
+
+    if (!listing) {
+      throw Error('Listing not found.');
+    }
+
+    listing.status = 'closed';
 
     save(data);
   }
