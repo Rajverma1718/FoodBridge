@@ -1,2 +1,8 @@
-// Firebase web app configuration is public. Access is enforced by firestore.rules.
-window.FOODBRIDGE_CONFIG = null;
+const firebaseConfig = {
+  apiKey: "AIzaSyDtSFosnsQf4HM8h-sDRNVfaAhdA1-r9Ew",
+  authDomain: "foodbridge-467a1.firebaseapp.com",
+  projectId: "foodbridge-467a1",
+  storageBucket: "foodbridge-467a1.firebasestorage.app",
+  messagingSenderId: "553188981670",
+  appId: "1:553188981670:web:b2a9cefe0e49d5af0a2d67"
+};
