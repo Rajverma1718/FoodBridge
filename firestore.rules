@@ -1,0 +1,34 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signed(){return request.auth != null;}
+  function admin(){return signed() && request.auth.token.admin == true;}
+  function listing(id){return get(/databases/$(database)/documents/listings/$(id)).data;}
+  function reservationId(id){return id+'_'+request.auth.uid;}
+  function validListing(d){return d.keys().hasOnly(['title','category','diet','total','available','donorName','area','preparedAt','deadline','allergens','storage','description','ownerId','status','createdAt']) && d.title is string && d.title.size()>0 && d.title.size()<=100 && d.donorName is string && d.donorName.size()>0 && d.donorName.size()<=80 && d.area is string && d.area.size()>0 && d.area.size()<=80 && d.allergens is string && d.allergens.size()>0 && d.allergens.size()<=500 && d.storage is string && d.storage.size()>0 && d.storage.size()<=500 && d.description is string && d.description.size()<=1000 && d.total is int && d.total>=1 && d.total<=200 && d.available==d.total && d.category in ['meal','bakery','produce'] && d.diet in ['Vegetarian','Vegan','Non-vegetarian'] && d.preparedAt is number && d.preparedAt<=request.time.toMillis() && d.deadline is number && d.deadline>request.time.toMillis() && d.deadline>d.preparedAt && d.deadline<=request.time.toMillis()+86400000 && d.createdAt is number && d.createdAt<=request.time.toMillis()+60000 && d.ownerId==request.auth.uid && d.status=='open';}
+  function reserveDelta(id){let rid=reservationId(id);let after=getAfter(/databases/$(database)/documents/reservations/$(rid)).data;return after.recipientId==request.auth.uid && after.listingId==id && ((after.status=='reserved' && (!exists(/databases/$(database)/documents/reservations/$(rid)) || get(/databases/$(database)/documents/reservations/$(rid)).data.status=='cancelled') && resource.data.status=='open' && resource.data.deadline>request.time.toMillis() && request.resource.data.available==resource.data.available-after.quantity) || (exists(/databases/$(database)/documents/reservations/$(rid)) && get(/databases/$(database)/documents/reservations/$(rid)).data.status=='reserved' && after.status=='cancelled' && request.resource.data.available==resource.data.available+after.quantity));}
+  match /listings/{id} {
+   allow read: if true;
+   allow create: if signed() && validListing(request.resource.data);
+   allow update: if admin() || (signed() && ((resource.data.ownerId==request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && request.resource.data.status=='closed') || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['available']) && request.resource.data.available is int && request.resource.data.available>=0 && request.resource.data.available<=resource.data.total && reserveDelta(id))));
+   allow delete: if false;
+  }
+  match /pickup/{id} {
+   allow read: if signed() && (resource.data.ownerId==request.auth.uid || admin() || (exists(/databases/$(database)/documents/reservations/$(reservationId(id))) && get(/databases/$(database)/documents/reservations/$(reservationId(id))).data.status in ['reserved','collected']));
+   allow create: if signed() && request.resource.data.keys().hasOnly(['ownerId','address']) && request.resource.data.ownerId==request.auth.uid && request.resource.data.address is string && request.resource.data.address.size()>0 && request.resource.data.address.size()<=400 && getAfter(/databases/$(database)/documents/listings/$(id)).data.ownerId==request.auth.uid;
+   allow update,delete: if false;
+  }
+  function validReservation(d){return d.keys().hasOnly(['listingId','recipientId','recipientName','ownerId','quantity','status','createdAt','code']) && d.recipientId==request.auth.uid && d.recipientName is string && d.recipientName.size()<=100 && d.quantity is int && d.quantity>=1 && d.quantity<=200 && d.code is string && d.code.matches('[0-9]{6}') && d.createdAt is number && d.createdAt<=request.time.toMillis()+60000 && d.status=='reserved' && listing(d.listingId).ownerId==d.ownerId && d.ownerId!=request.auth.uid && listing(d.listingId).status=='open' && listing(d.listingId).deadline>request.time.toMillis() && getAfter(/databases/$(database)/documents/listings/$(d.listingId)).data.available==listing(d.listingId).available-d.quantity && getAfter(/databases/$(database)/documents/listings/$(d.listingId)).data.available>=0;}
+  match /reservations/{id} {
+   allow read: if signed() && (resource.data.recipientId==request.auth.uid || resource.data.ownerId==request.auth.uid || admin());
+   allow create: if signed() && id==request.resource.data.listingId+'_'+request.auth.uid && validReservation(request.resource.data);
+   allow update: if signed() && ((resource.data.status=='cancelled' && id==request.resource.data.listingId+'_'+request.auth.uid && request.resource.data.listingId==resource.data.listingId && validReservation(request.resource.data)) || (resource.data.status=='reserved' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) && ((request.auth.uid==resource.data.ownerId && request.resource.data.status=='collected') || (request.auth.uid==resource.data.recipientId && request.resource.data.status=='cancelled' && getAfter(/databases/$(database)/documents/listings/$(resource.data.listingId)).data.available==listing(resource.data.listingId).available+resource.data.quantity))));
+   allow delete: if false;
+  }
+  match /reports/{id} {
+   allow create: if signed() && request.resource.data.keys().hasOnly(['listingId','reason','reporterId','createdAt','status']) && request.resource.data.reporterId==request.auth.uid && request.resource.data.reason is string && request.resource.data.reason.size()>0 && request.resource.data.reason.size()<=1000 && request.resource.data.listingId is string && request.resource.data.createdAt is number && request.resource.data.status=='new';
+   allow read,update: if admin();
+   allow delete: if false;
+  }
+ }
+}

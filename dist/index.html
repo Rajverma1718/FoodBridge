@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1">
+
+  <meta name="theme-color" content="#163f32">
+
+  <title>
+    FoodBridge — Good food deserves a second chance
+  </title>
+
+  <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+  <header>
+
+    <a class="logo" href="#browse">
+      <span class="mark">
+        f<span>↗</span>
+      </span>
+      foodbridge<span class="dot">.</span>
+    </a>
+
+    <nav aria-label="Main navigation">
+      <a href="#browse">Find food</a>
+      <a href="#activity">My pickups</a>
+      <a href="#donations">My donations</a>
+    </nav>
+
+    <div class="header-actions">
+
+      <button class="quiet" id="account">
+        Sign in
+      </button>
+
+      <button id="share">
+        Share food <span>↗</span>
+      </button>
+
+    </div>
+
+  </header>
+
+  <main id="app"></main>
+
+  <footer>
+
+    <a class="logo" href="#browse">
+      foodbridge.
+    </a>
+
+    <p>
+      A little less waste. A little more together.
+    </p>
+
+    <a href="#guide">
+      How it works & food care
+    </a>
+
+    <span>
+      Made for our neighbourhoods.
+    </span>
+
+  </footer>
+
+  <dialog id="modal">
+
+    <button
+      class="close quiet"
+      aria-label="Close dialog">
+      ✕
+    </button>
+
+    <div id="dialog-content"></div>
+
+  </dialog>
+
+  <div
+    id="toast"
+    role="status"
+    aria-live="polite">
+  </div>
+
+  <!-- Firebase configuration -->
+  <script src="./firebase-config.js"></script>
+
+  <!-- Main application -->
+  <script type="module" src="./app.js"></script>
+
+</body>
+</html>

@@ -1,0 +1,6 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {validateListing,canReserve,escapeHtml} from '../dist/domain.js';
+const now=Date.now(),listing={title:'Rice',total:5,category:'meal',diet:'Vegetarian',donorName:'Kitchen',area:'Kurla',address:'Pickup desk',allergens:'Dairy',storage:'Kept hot',preparedAt:now-60000,deadline:now+3600000};
+test('accepts a valid future pickup',()=>assert.equal(validateListing({...listing},now).total,5));
+test('rejects stale, future preparation and invalid portions',()=>{for(const change of [{deadline:now-1},{preparedAt:now+1},{total:1.5},{total:0},{deadline:now+90000000}])assert.throws(()=>validateListing({...listing,...change},now));});
+test('reserving checks capacity, owner and expiry',()=>{const l={...listing,status:'open',ownerId:'donor',available:2};assert.doesNotThrow(()=>canReserve(l,2,{uid:'recipient'},now));assert.throws(()=>canReserve(l,3,{uid:'recipient'},now));assert.throws(()=>canReserve(l,1,{uid:'donor'},now));assert.throws(()=>canReserve({...l,deadline:now},1,{uid:'recipient'},now));});
+test('user supplied markup is escaped',()=>assert.equal(escapeHtml('<img src=x onerror="x">'), '&lt;img src=x onerror=&quot;x&quot;&gt;'));
